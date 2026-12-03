@@ -39,18 +39,16 @@ class RankingViewModel(
         libraryPreferences.rankingList.changes(),
     ) { json, legacy -> decodeTabs(json, legacy) }
 
-    private val tabSettings = combine(
-        libraryPreferences.showRankingTabs.changes(),
-        libraryPreferences.showRegularTabs.changes(),
-    ) { showRanking, showRegular -> showRanking to showRegular }
-
     val state: StateFlow<RankingScreenState> = combine(
         getLibraryManga.subscribe(),
         getCategories.subscribe(),
         storedTabs,
-        tabSettings,
+        libraryPreferences.hiddenLibraryTabs.changes(),
         dialog,
-    ) { library, categories, tabs, (showRanking, showRegular), dialog ->
+    ) { library, categories, tabs, hiddenTabs, dialog ->
+        val hiddenCategoryIds = hiddenTabs
+            .filter { it.startsWith(HIDDEN_CATEGORY_PREFIX) }
+            .mapNotNullTo(HashSet()) { it.removePrefix(HIDDEN_CATEGORY_PREFIX).toLongOrNull() }
         val entries = library
             .distinctBy { it.manga.id }
             .map { libraryManga ->
@@ -70,17 +68,19 @@ class RankingViewModel(
                     id = tab.id,
                     name = tab.name,
                     position = tab.position,
+                    hidden = hiddenRankingKey(tab.id) in hiddenTabs,
                     ranked = ranked,
                     rankedIds = ranked.mapTo(HashSet()) { it.id },
                 )
             },
-            entries = entries,
+            // Entries only in hidden tabs aren't offered when adding
+            entries = entries.filter { entry -> entry.categoryIds.any { it !in hiddenCategoryIds } },
             categories = categories.filter { category ->
                 // Only show Default if something is actually in it
-                !category.isSystemCategory || entries.any { Category.UNCATEGORIZED_ID in it.categoryIds }
+                (!category.isSystemCategory || entries.any { Category.UNCATEGORIZED_ID in it.categoryIds }) &&
+                    category.id !in hiddenCategoryIds
             },
-            showRankingTabs = showRanking,
-            showRegularTabs = showRegular,
+            hiddenCategoryIds = hiddenCategoryIds,
             dialog = dialog,
         )
     }
@@ -193,30 +193,39 @@ class RankingViewModel(
         libraryPreferences.rankingTabs.set(json.encodeToString(tabListSerializer, tabs))
     }
 
-    private fun decodeTabs(raw: String, legacy: String): List<StoredRankingTab> {
-        val tabs = if (raw.isNotBlank()) {
-            runCatching { json.decodeFromString(tabListSerializer, raw) }.getOrNull()
-        } else {
-            null
-        }
-        if (tabs != null && tabs.any { it.id == STANDARD_TAB_ID }) return tabs
-        // First run (or older version): the standard tab comes from the old single-list setting
-        val standard = StoredRankingTab(
-            id = STANDARD_TAB_ID,
-            name = STANDARD_TAB_NAME,
-            position = 0,
-            keys = legacy.split("\n").filter { it.isNotBlank() },
-        )
-        return listOf(standard) + tabs.orEmpty()
-    }
+    private fun decodeTabs(raw: String, legacy: String): List<StoredRankingTab> = decodeRankingTabs(raw, legacy)
 
     companion object {
         const val STANDARD_TAB_ID = 0L
         const val STANDARD_TAB_NAME = "Ranking"
-        private val json = Json { ignoreUnknownKeys = true }
-        private val tabListSerializer = ListSerializer(StoredRankingTab.serializer())
     }
 }
+
+/** Reads the stored ranking tabs; the standard tab falls back to the old single-list setting. */
+internal fun decodeRankingTabs(raw: String, legacy: String): List<StoredRankingTab> {
+    val tabs = if (raw.isNotBlank()) {
+            runCatching { json.decodeFromString(tabListSerializer, raw) }.getOrNull()
+        } else {
+            null
+        }
+    if (tabs != null && tabs.any { it.id == RankingViewModel.STANDARD_TAB_ID }) return tabs
+    // First run (or older version): the standard tab comes from the old single-list setting
+    val standard = StoredRankingTab(
+        id = RankingViewModel.STANDARD_TAB_ID,
+        name = RankingViewModel.STANDARD_TAB_NAME,
+        position = 0,
+        keys = legacy.split("\n").filter { it.isNotBlank() },
+    )
+    return listOf(standard) + tabs.orEmpty()
+}
+
+private val json = Json { ignoreUnknownKeys = true }
+private val tabListSerializer = ListSerializer(StoredRankingTab.serializer())
+
+const val HIDDEN_CATEGORY_PREFIX = "c:"
+const val HIDDEN_RANKING_PREFIX = "r:"
+fun hiddenCategoryKey(categoryId: Long) = "$HIDDEN_CATEGORY_PREFIX$categoryId"
+fun hiddenRankingKey(tabId: Long) = "$HIDDEN_RANKING_PREFIX$tabId"
 
 private val Manga.rankingKey: String
     get() = "$source|$url"
@@ -263,6 +272,7 @@ data class RankingTab(
     val id: Long,
     val name: String,
     val position: Int,
+    val hidden: Boolean,
     val ranked: List<Manga>,
     val rankedIds: Set<Long>,
 ) {
@@ -290,8 +300,7 @@ sealed interface RankingScreenState {
         val tabs: List<RankingTab>,
         val entries: List<RankingEntry>,
         val categories: List<Category>,
-        val showRankingTabs: Boolean,
-        val showRegularTabs: Boolean,
+        val hiddenCategoryIds: Set<Long>,
         val dialog: RankingDialog?,
     ) : RankingScreenState {
         fun tab(id: Long): RankingTab? = tabs.firstOrNull { it.id == id }

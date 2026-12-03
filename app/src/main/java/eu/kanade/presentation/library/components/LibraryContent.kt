@@ -27,6 +27,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.screens.EmptyScreen
 import kotlin.time.Duration.Companion.seconds
 
 @Composable
@@ -50,8 +51,7 @@ fun LibraryContent(
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
     getItemsForCategory: (Category) -> List<LibraryItem>,
     rankingTabs: List<RankingTab>,
-    showRankingTabs: Boolean,
-    showRegularTabs: Boolean,
+    hiddenCategoryIds: Set<Long>,
     getLibraryItem: (Long) -> LibraryItem?,
     onChangeRankingTab: (Long?) -> Unit,
 ) {
@@ -62,12 +62,20 @@ fun LibraryContent(
             end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
         ),
     ) {
-        // Regular (category) tabs and ranking tabs, in the order they're shown
-        val visibleRankingTabs = if (showRankingTabs) rankingTabs else emptyList()
-        val includeRegular = showRegularTabs || visibleRankingTabs.isEmpty()
-        val pages = remember(categories.size, visibleRankingTabs, includeRegular) {
-            buildPageOrder(visibleRankingTabs.map { it.id to it.position }, categories.size)
-                .filter { includeRegular || it !is PageRef.Regular }
+        // Regular (category) tabs and ranking tabs, in the order they're shown, minus hidden ones
+        val visibleRankingTabs = rankingTabs.filterNot { it.hidden }
+        val pages = remember(categories, visibleRankingTabs, hiddenCategoryIds) {
+            buildPageOrder(rankingTabs.map { it.id to it.position }, categories.size)
+                .filter { page ->
+                    when (page) {
+                        is PageRef.Regular -> categories[page.index].id !in hiddenCategoryIds
+                        is PageRef.Ranking -> visibleRankingTabs.any { it.id == page.id }
+                    }
+                }
+        }
+        if (pages.isEmpty()) {
+            EmptyScreen(message = "All library tabs are hidden. You can show them again in Settings → Library.")
+            return@Column
         }
         val pagerState = rememberPagerState(
             pages.indexOf(PageRef.Regular(currentPage)).coerceAtLeast(0),

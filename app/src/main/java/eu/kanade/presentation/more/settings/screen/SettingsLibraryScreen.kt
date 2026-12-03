@@ -16,6 +16,9 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.category.visualName
+import mihon.feature.ranking.decodeRankingTabs
+import mihon.feature.ranking.hiddenCategoryKey
+import mihon.feature.ranking.hiddenRankingKey
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
@@ -53,7 +56,7 @@ object SettingsLibraryScreen : SearchableSettings {
 
         return listOf(
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
-            getRankingTabsGroup(libraryPreferences),
+            getRankingTabsGroup(allCategories, libraryPreferences),
             getGlobalUpdateGroup(allCategories, libraryPreferences),
             getBehaviorGroup(libraryPreferences),
         )
@@ -110,19 +113,33 @@ object SettingsLibraryScreen : SearchableSettings {
 
     @Composable
     private fun getRankingTabsGroup(
+        allCategories: List<Category>,
         libraryPreferences: LibraryPreferences,
     ): Preference.PreferenceGroup {
+        val rankingJson by libraryPreferences.rankingTabs.changes()
+            .collectAsState(initial = libraryPreferences.rankingTabs.get())
+        val legacyRanking by libraryPreferences.rankingList.changes()
+            .collectAsState(initial = libraryPreferences.rankingList.get())
+        val rankingTabs = remember(rankingJson, legacyRanking) { decodeRankingTabs(rankingJson, legacyRanking) }
+
+        val entries = buildMap {
+            rankingTabs.forEach { put(hiddenRankingKey(it.id), "${it.name} (ranking)") }
+            allCategories.forEach { category ->
+                put(hiddenCategoryKey(category.id), category.visualName)
+            }
+        }
+
         return Preference.PreferenceGroup(
             title = "Library tabs",
             preferenceItems = listOf(
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = libraryPreferences.showRankingTabs,
-                    title = "Show ranking tabs",
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = libraryPreferences.showRegularTabs,
-                    title = "Show regular library tabs",
-                    subtitle = "Regular tabs still show if there are no ranking tabs to show",
+                Preference.PreferenceItem.MultiSelectListPreference(
+                    preference = libraryPreferences.hiddenLibraryTabs,
+                    entries = entries,
+                    title = "Hidden tabs",
+                    subtitleProvider = { value, all ->
+                        val names = value.mapNotNull { all[it] }
+                        if (names.isEmpty()) "None hidden" else names.joinToString()
+                    },
                 ),
             ),
         )

@@ -164,11 +164,12 @@ data object LibraryTab : Tab {
                     onAddToRankingClicked = {
                         val selected = state.selectedManga
                         viewModel.clearSelection()
-                        val tabs = rankingState?.tabs.orEmpty()
+                        val tabs = rankingState?.tabs.orEmpty().filterNot { it.hidden }
                         if (tabs.size > 1) {
                             rankingViewModel.showDialog(RankingDialog.ChooseTab(selected))
                         } else {
-                            val added = rankingViewModel.addAll(RankingViewModel.STANDARD_TAB_ID, selected)
+                            val target = tabs.firstOrNull()?.id ?: RankingViewModel.STANDARD_TAB_ID
+                            val added = rankingViewModel.addAll(target, selected)
                             scope.launch {
                                 snackbarHostState.showSnackbar(rankingAddedMessage(added, tabs.firstOrNull()?.name))
                             }
@@ -244,8 +245,7 @@ data object LibraryTab : Tab {
                         getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                         getItemsForCategory = { state.getItemsForCategory(it) },
                         rankingTabs = rankingState?.tabs.orEmpty(),
-                        showRankingTabs = rankingState?.showRankingTabs ?: true,
-                        showRegularTabs = rankingState?.showRegularTabs ?: true,
+                        hiddenCategoryIds = rankingState?.hiddenCategoryIds.orEmpty(),
                         getLibraryItem = { state.libraryData.favoritesById[it] },
                         onChangeRankingTab = { currentRankingTabId = it },
                     )

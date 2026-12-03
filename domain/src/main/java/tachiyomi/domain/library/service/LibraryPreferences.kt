@@ -42,9 +42,8 @@ class LibraryPreferences(
     /** All ranking tabs (names, positions and entries) as JSON. Empty until first change; see [rankingList]. */
     val rankingTabs: Preference<String> = preferenceStore.getString("library_ranking_tabs", "")
 
-    val showRankingTabs: Preference<Boolean> = preferenceStore.getBoolean("library_show_ranking_tabs", true)
-
-    val showRegularTabs: Preference<Boolean> = preferenceStore.getBoolean("library_show_regular_tabs", true)
+    /** Library tabs hidden by the user: "c:<categoryId>" for regular tabs, "r:<rankingTabId>" for ranking tabs. */
+    val hiddenLibraryTabs: Preference<Set<String>> = preferenceStore.getStringSet("library_hidden_tabs", emptySet())
 
     val portraitColumns: Preference<Int> = preferenceStore.getInt("pref_library_columns_portrait_key", 0)
 

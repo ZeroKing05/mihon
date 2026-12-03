@@ -67,7 +67,7 @@ fun RankingDialogs(
         }
         is RankingDialog.ChooseTab -> {
             ChooseRankingTabDialog(
-                tabs = state.tabs,
+                tabs = state.tabs.filterNot { it.hidden },
                 onChoose = { tab ->
                     val added = viewModel.addAll(tab.id, dialog.mangas)
                     viewModel.dismissDialog()
@@ -140,13 +140,14 @@ private fun RankingPickerDialog(
         title = { Text(text = "Add to ${tab.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
-                if (state.tabs.size > 1) {
+                val tabOptions = state.tabs.filter { !it.hidden || it.id == tab.id }
+                if (tabOptions.size > 1) {
                     Text(text = "Ranking tab", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                     ) {
-                        state.tabs.forEach { option ->
+                        tabOptions.forEach { option ->
                             FilterChip(
                                 selected = option.id == tab.id,
                                 onClick = { onChangeTab(option.id) },
