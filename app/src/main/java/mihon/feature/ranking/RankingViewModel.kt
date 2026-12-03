@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -86,15 +85,6 @@ class RankingViewModel(
         save(visibleKeys + hidden)
     }
 
-    /** Moves [manga] to [position] (1 = top) within the currently visible ranking. */
-    fun moveTo(manga: Manga, position: Int) {
-        val current = (state.value as? RankingScreenState.Success)?.ranked ?: return
-        val list = current.filterNot { it.id == manga.id }.toMutableList()
-        list.add((position - 1).coerceIn(0, list.size), manga)
-        saveOrder(list)
-        dialog.update { null }
-    }
-
     private fun save(keys: List<String>) {
         libraryPreferences.rankingList.set(keys.distinct().joinToString(SEPARATOR))
     }
@@ -113,7 +103,6 @@ private val Manga.rankingKey: String
 
 sealed interface RankingDialog {
     data object Add : RankingDialog
-    data class Move(val manga: Manga, val currentRank: Int) : RankingDialog
 }
 
 sealed interface RankingScreenState {

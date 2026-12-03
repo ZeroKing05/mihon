@@ -54,8 +54,8 @@ fun LibraryContent(
             end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
         ),
     ) {
-        // The ranking page sits right after the first tab (usually "Default")
-        val rankingPage = if (categories.isEmpty()) 0 else 1
+        // The ranking page is the first tab, left of "Default"
+        val rankingPage = 0
         val pageCount = categories.size + 1
         val pageToCategoryIndex: (Int) -> Int? = { page ->
             when {
@@ -111,9 +111,10 @@ fun LibraryContent(
                 searchQuery = searchQuery,
                 onGlobalSearchClicked = onGlobalSearchClicked,
                 rankingPage = rankingPage,
-                rankingContent = { padding ->
+                rankingContent = { padding, columns ->
                     RankingLibraryPage(
                         contentPadding = padding,
+                        columns = columns,
                         onClickManga = onClickManga,
                     )
                 },

@@ -36,7 +36,7 @@ fun LibraryPager(
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
     rankingPage: Int,
-    rankingContent: @Composable (PaddingValues) -> Unit,
+    rankingContent: @Composable (PaddingValues, Int) -> Unit,
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
@@ -55,7 +55,9 @@ fun LibraryPager(
             return@HorizontalPager
         }
         if (page == rankingPage) {
-            rankingContent(contentPadding)
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val rankingColumns by remember(isLandscape) { getColumnsForOrientation(isLandscape) }
+            rankingContent(contentPadding, rankingColumns)
             return@HorizontalPager
         }
         val category = getCategoryForPage(page)
