@@ -68,6 +68,7 @@ import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.presentation.core.components.BadgeGroup
+import tachiyomi.presentation.core.components.FastScrollLazyVerticalGrid
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -159,9 +160,10 @@ private fun RankingGrid(
         onDispose { currentOnDraggingChange(false) }
     }
 
-    LazyVerticalGrid(
+    FastScrollLazyVerticalGrid(
         columns = if (columns <= 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(columns),
         state = gridState,
+        thumbAllowed = { !dragging },
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding + PaddingValues(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
