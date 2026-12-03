@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,12 +57,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.visualName
+import eu.kanade.presentation.library.components.DownloadsBadge
+import eu.kanade.presentation.library.components.LanguageBadge
+import eu.kanade.presentation.library.components.UnreadBadge
 import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.tachiyomi.ui.library.LibraryItem
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
+import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -74,9 +80,11 @@ import tachiyomi.presentation.core.util.plus
  */
 @Composable
 fun RankingLibraryPage(
+    tabId: Long,
     contentPadding: PaddingValues,
     columns: Int,
     displayMode: LibraryDisplayMode,
+    getLibraryItem: (Long) -> LibraryItem?,
     onClickManga: (Long) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
 ) {
@@ -88,8 +96,9 @@ fun RankingLibraryPage(
         LoadingScreen(Modifier.padding(contentPadding))
         return
     }
+    val tab = successState.tab(tabId) ?: return
 
-    if (successState.ranked.isEmpty()) {
+    if (tab.ranked.isEmpty()) {
         EmptyScreen(
             message = "Nothing ranked yet. Long-press manhwa in your library and tap Rank, " +
                 "or use ⋮ → Add to ranking.",
@@ -98,15 +107,18 @@ fun RankingLibraryPage(
         return
     }
 
-    RankingGrid(
-        ranked = successState.ranked,
-        columns = columns,
-        displayMode = displayMode,
-        contentPadding = contentPadding,
-        onClickManga = { onClickManga(it.id) },
-        onOrderChanged = viewModel::saveOrder,
-        onDraggingChange = onDraggingChange,
-    )
+    key(tabId) {
+        RankingGrid(
+            ranked = tab.ranked,
+            columns = columns,
+            displayMode = displayMode,
+            contentPadding = contentPadding,
+            getLibraryItem = getLibraryItem,
+            onClickManga = { onClickManga(it.id) },
+            onOrderChanged = { viewModel.saveOrder(tabId, it) },
+            onDraggingChange = onDraggingChange,
+        )
+    }
 }
 
 @Composable
@@ -115,6 +127,7 @@ private fun RankingGrid(
     columns: Int,
     displayMode: LibraryDisplayMode,
     contentPadding: PaddingValues,
+    getLibraryItem: (Long) -> LibraryItem?,
     onClickManga: (Manga) -> Unit,
     onOrderChanged: (List<Manga>) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
@@ -162,6 +175,7 @@ private fun RankingGrid(
                 val rank = items.indexOfFirst { it.id == manga.id } + 1
                 RankingGridItem(
                     manga = manga,
+                    libraryItem = getLibraryItem(manga.id),
                     rank = rank,
                     displayMode = displayMode,
                     isDragging = isDragging,
@@ -188,6 +202,7 @@ private fun RankingGrid(
 @Composable
 private fun RankingGridItem(
     manga: Manga,
+    libraryItem: LibraryItem?,
     rank: Int,
     displayMode: LibraryDisplayMode,
     isDragging: Boolean,
@@ -212,6 +227,26 @@ private fun RankingGridItem(
                 data = manga.asMangaCover(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (libraryItem != null) {
+                BadgeGroup(
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .align(Alignment.TopStart),
+                ) {
+                    DownloadsBadge(count = libraryItem.badges.downloadCount)
+                    UnreadBadge(count = libraryItem.badges.unreadCount)
+                }
+                BadgeGroup(
+                    modifier = Modifier
+                        .padding(4.dp)
+                        .align(Alignment.TopEnd),
+                ) {
+                    LanguageBadge(
+                        isLocal = libraryItem.badges.isLocal,
+                        sourceLanguage = libraryItem.badges.sourceLanguage,
+                    )
+                }
+            }
             when (displayMode) {
                 LibraryDisplayMode.CompactGrid -> {
                     CompactOverlay(title = manga.title, rank = rank)
@@ -288,114 +323,3 @@ private fun RankBadge(rank: Int, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * Pick library entries to rank, filtered by category ("tag").
- * Ticked = in the ranking; unticking removes it.
- */
-@Composable
-fun RankingPickerDialog(
-    state: RankingScreenState.Success,
-    onAdd: (Manga) -> Unit,
-    onAddAll: (List<Manga>) -> Unit,
-    onRemove: (Manga) -> Unit,
-    onDismissRequest: () -> Unit,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var selectedCategoryId by rememberSaveable { mutableStateOf<Long?>(null) }
-
-    val filtered = remember(state.entries, query, selectedCategoryId) {
-        state.entries.filter { entry ->
-            (selectedCategoryId == null || selectedCategoryId in entry.categoryIds) &&
-                (query.isBlank() || entry.manga.title.contains(query.trim(), ignoreCase = true))
-        }
-    }
-    val unrankedShown = filtered.filterNot { it.manga.id in state.rankedIds }
-
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        title = { Text(text = "Add to ranking") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-                ) {
-                    FilterChip(
-                        selected = selectedCategoryId == null,
-                        onClick = { selectedCategoryId = null },
-                        label = { Text(text = "All") },
-                    )
-                    state.categories.forEach { category ->
-                        FilterChip(
-                            selected = selectedCategoryId == category.id,
-                            onClick = { selectedCategoryId = category.id },
-                            label = { Text(text = category.visualName) },
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(text = "Search") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (filtered.isEmpty()) {
-                    Text(
-                        text = "Nothing here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(vertical = MaterialTheme.padding.medium),
-                    )
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                        items(
-                            items = filtered,
-                            key = { "pick-${it.manga.id}" },
-                        ) { entry ->
-                            val ranked = entry.manga.id in state.rankedIds
-                            val toggle = { if (ranked) onRemove(entry.manga) else onAdd(entry.manga) }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = toggle)
-                                    .padding(vertical = MaterialTheme.padding.extraSmall),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MangaCover.Book(
-                                    data = entry.manga.asMangaCover(),
-                                    modifier = Modifier.height(48.dp),
-                                )
-                                Text(
-                                    text = entry.manga.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = MaterialTheme.padding.medium),
-                                )
-                                Checkbox(
-                                    checked = ranked,
-                                    onCheckedChange = { toggle() },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(text = "Done")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = unrankedShown.isNotEmpty(),
-                onClick = { onAddAll(unrankedShown.map { it.manga }) },
-            ) {
-                Text(text = "Add all shown")
-            }
-        },
-    )
-}

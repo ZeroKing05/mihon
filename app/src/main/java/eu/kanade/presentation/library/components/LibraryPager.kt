@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
+import mihon.feature.ranking.PageRef
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
@@ -35,9 +36,9 @@ fun LibraryPager(
     selection: Set<Long>,
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
-    rankingPage: Int,
+    getPage: (Int) -> PageRef?,
     rankingDragging: Boolean,
-    rankingContent: @Composable (PaddingValues, Int, LibraryDisplayMode) -> Unit,
+    rankingContent: @Composable (Long, PaddingValues, Int, LibraryDisplayMode) -> Unit,
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
@@ -57,14 +58,15 @@ fun LibraryPager(
             // To make sure only one offscreen page is being composed
             return@HorizontalPager
         }
-        if (page == rankingPage) {
+        val pageRef = getPage(page) ?: return@HorizontalPager
+        if (pageRef is PageRef.Ranking) {
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val rankingColumns by remember(isLandscape) { getColumnsForOrientation(isLandscape) }
             val rankingDisplayMode by getDisplayMode(page)
-            rankingContent(contentPadding, rankingColumns, rankingDisplayMode)
+            rankingContent(pageRef.id, contentPadding, rankingColumns, rankingDisplayMode)
             return@HorizontalPager
         }
-        val category = getCategoryForPage(page)
+        val category = getCategoryForPage((pageRef as PageRef.Regular).index)
         val items = getItemsForCategory(category)
 
         if (items.isEmpty()) {

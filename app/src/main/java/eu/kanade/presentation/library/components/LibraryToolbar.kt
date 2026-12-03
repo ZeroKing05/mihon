@@ -37,6 +37,8 @@ fun LibraryToolbar(
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     onClickAddToRanking: () -> Unit,
+    onClickNewRankingTab: () -> Unit,
+    onClickManageRankingTabs: () -> Unit,
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
@@ -57,6 +59,8 @@ fun LibraryToolbar(
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
         onClickAddToRanking = onClickAddToRanking,
+        onClickNewRankingTab = onClickNewRankingTab,
+        onClickManageRankingTabs = onClickManageRankingTabs,
         scrollBehavior = scrollBehavior,
     )
 }
@@ -72,6 +76,8 @@ private fun LibraryRegularToolbar(
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     onClickAddToRanking: () -> Unit,
+    onClickNewRankingTab: () -> Unit,
+    onClickManageRankingTabs: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
     val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
@@ -120,6 +126,14 @@ private fun LibraryRegularToolbar(
                     AppBar.OverflowAction(
                         title = "Add to ranking",
                         onClick = onClickAddToRanking,
+                    ),
+                    AppBar.OverflowAction(
+                        title = "New ranking tab",
+                        onClick = onClickNewRankingTab,
+                    ),
+                    AppBar.OverflowAction(
+                        title = "Manage ranking tabs",
+                        onClick = onClickManageRankingTabs,
                     ),
                 ),
             )

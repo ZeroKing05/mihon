@@ -19,7 +19,10 @@ import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mihon.feature.ranking.PageRef
 import mihon.feature.ranking.RankingLibraryPage
+import mihon.feature.ranking.RankingTab
+import mihon.feature.ranking.buildPageOrder
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
@@ -46,6 +49,11 @@ fun LibraryContent(
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
     getItemsForCategory: (Category) -> List<LibraryItem>,
+    rankingTabs: List<RankingTab>,
+    showRankingTabs: Boolean,
+    showRegularTabs: Boolean,
+    getLibraryItem: (Long) -> LibraryItem?,
+    onChangeRankingTab: (Long?) -> Unit,
 ) {
     Column(
         modifier = Modifier.padding(
@@ -54,33 +62,31 @@ fun LibraryContent(
             end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
         ),
     ) {
-        // The ranking page is the first tab, left of "Default"
-        val rankingPage = 0
-        val pageCount = categories.size + 1
-        val pageToCategoryIndex: (Int) -> Int? = { page ->
-            when {
-                page < rankingPage -> page
-                page == rankingPage -> null
-                else -> page - 1
-            }
+        // Regular (category) tabs and ranking tabs, in the order they're shown
+        val visibleRankingTabs = if (showRankingTabs) rankingTabs else emptyList()
+        val includeRegular = showRegularTabs || visibleRankingTabs.isEmpty()
+        val pages = remember(categories.size, visibleRankingTabs, includeRegular) {
+            buildPageOrder(visibleRankingTabs.map { it.id to it.position }, categories.size)
+                .filter { includeRegular || it !is PageRef.Regular }
         }
         val pagerState = rememberPagerState(
-            if (currentPage < rankingPage) currentPage else currentPage + 1,
-        ) { pageCount }
+            pages.indexOf(PageRef.Regular(currentPage)).coerceAtLeast(0),
+        ) { pages.size }
 
         val scope = rememberCoroutineScope()
         var rankingDragging by remember { mutableStateOf(false) }
         var isRefreshing by remember(pagerState.currentPage) { mutableStateOf(false) }
 
         if (showPageTabs) {
-            LaunchedEffect(categories) {
-                if (pageCount <= pagerState.currentPage) {
-                    pagerState.scrollToPage(pageCount - 1)
+            LaunchedEffect(pages.size) {
+                if (pages.isNotEmpty() && pages.size <= pagerState.currentPage) {
+                    pagerState.scrollToPage(pages.size - 1)
                 }
             }
             LibraryTabs(
+                pages = pages,
                 categories = categories,
-                rankingPage = rankingPage,
+                rankingTabs = visibleRankingTabs,
                 pagerState = pagerState,
                 getItemCountForCategory = getItemCountForCategory,
                 onTabItemClick = {
@@ -111,18 +117,20 @@ fun LibraryContent(
                 selection = selection,
                 searchQuery = searchQuery,
                 onGlobalSearchClicked = onGlobalSearchClicked,
-                rankingPage = rankingPage,
+                getPage = { page -> pages.getOrNull(page) },
                 rankingDragging = rankingDragging,
-                rankingContent = { padding, columns, displayMode ->
+                rankingContent = { tabId, padding, columns, displayMode ->
                     RankingLibraryPage(
+                        tabId = tabId,
                         contentPadding = padding,
                         columns = columns,
                         displayMode = displayMode,
+                        getLibraryItem = getLibraryItem,
                         onClickManga = onClickManga,
                         onDraggingChange = { rankingDragging = it },
                     )
                 },
-                getCategoryForPage = { page -> categories[pageToCategoryIndex(page) ?: 0] },
+                getCategoryForPage = { index -> categories[index] },
                 getDisplayMode = getDisplayMode,
                 getColumnsForOrientation = getColumnsForOrientation,
                 getItemsForCategory = getItemsForCategory,
@@ -138,9 +146,23 @@ fun LibraryContent(
             )
         }
 
-        LaunchedEffect(pagerState.currentPage) {
-            val categoryIndex = pageToCategoryIndex(pagerState.currentPage) ?: (rankingPage - 1)
-            onChangeCurrentPage(categoryIndex.coerceAtLeast(0))
+        LaunchedEffect(pagerState.currentPage, pages) {
+            when (val page = pages.getOrNull(pagerState.currentPage)) {
+                is PageRef.Regular -> {
+                    onChangeRankingTab(null)
+                    onChangeCurrentPage(page.index)
+                }
+                is PageRef.Ranking -> {
+                    onChangeRankingTab(page.id)
+                    // Keep the nearest regular tab to the left as the "current category"
+                    val nearestRegular = pages
+                        .take(pagerState.currentPage)
+                        .filterIsInstance<PageRef.Regular>()
+                        .lastOrNull()
+                    onChangeCurrentPage(nearestRegular?.index ?: 0)
+                }
+                null -> {}
+            }
         }
     }
 }

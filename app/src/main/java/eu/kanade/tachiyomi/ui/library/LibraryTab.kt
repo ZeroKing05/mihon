@@ -11,8 +11,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -48,7 +50,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import mihon.feature.migration.config.MigrationConfigScreen
-import mihon.feature.ranking.RankingPickerDialog
+import mihon.feature.ranking.RankingDialog
+import mihon.feature.ranking.RankingDialogs
 import mihon.feature.ranking.RankingScreenState
 import mihon.feature.ranking.RankingViewModel
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -94,6 +97,8 @@ data object LibraryTab : Tab {
         val settingsViewModel = metroViewModel<LibrarySettingsViewModel>()
         val rankingViewModel = metroViewModel<RankingViewModel>()
         val state by viewModel.state.collectAsStateWithLifecycle()
+        val rankingState = rankingViewModel.state.collectAsStateWithLifecycle().value as? RankingScreenState.Success
+        var currentRankingTabId by remember { mutableStateOf<Long?>(null) }
 
         val snackbarHostState = remember { SnackbarHostState() }
 
@@ -127,7 +132,13 @@ data object LibraryTab : Tab {
                     onClickFilter = viewModel::showSettingsDialog,
                     onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
                     onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
-                    onClickAddToRanking = rankingViewModel::showAddDialog,
+                    onClickAddToRanking = {
+                        rankingViewModel.showDialog(
+                            RankingDialog.Picker(currentRankingTabId ?: RankingViewModel.STANDARD_TAB_ID),
+                        )
+                    },
+                    onClickNewRankingTab = { rankingViewModel.showDialog(RankingDialog.Create) },
+                    onClickManageRankingTabs = { rankingViewModel.showDialog(RankingDialog.Manage) },
                     onClickOpenRandomManga = {
                         scope.launch {
                             val randomItem = viewModel.getRandomLibraryItemForCurrentCategory()
@@ -151,16 +162,16 @@ data object LibraryTab : Tab {
                     visible = state.selectionMode,
                     onChangeCategoryClicked = viewModel::openChangeCategoryDialog,
                     onAddToRankingClicked = {
-                        val added = rankingViewModel.addAll(state.selectedManga)
+                        val selected = state.selectedManga
                         viewModel.clearSelection()
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                when (added) {
-                                    0 -> "Already in your ranking"
-                                    1 -> "Added 1 to your ranking"
-                                    else -> "Added $added to your ranking"
-                                },
-                            )
+                        val tabs = rankingState?.tabs.orEmpty()
+                        if (tabs.size > 1) {
+                            rankingViewModel.showDialog(RankingDialog.ChooseTab(selected))
+                        } else {
+                            val added = rankingViewModel.addAll(RankingViewModel.STANDARD_TAB_ID, selected)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(rankingAddedMessage(added, tabs.firstOrNull()?.name))
+                            }
                         }
                     },
                     onMarkAsReadClicked = { viewModel.markReadSelection(true) },
@@ -232,23 +243,26 @@ data object LibraryTab : Tab {
                         getDisplayMode = { viewModel.getDisplayMode() },
                         getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
                         getItemsForCategory = { state.getItemsForCategory(it) },
+                        rankingTabs = rankingState?.tabs.orEmpty(),
+                        showRankingTabs = rankingState?.showRankingTabs ?: true,
+                        showRegularTabs = rankingState?.showRegularTabs ?: true,
+                        getLibraryItem = { state.libraryData.favoritesById[it] },
+                        onChangeRankingTab = { currentRankingTabId = it },
                     )
                 }
             }
         }
 
-        val rankingState by rankingViewModel.state.collectAsStateWithLifecycle()
-        (rankingState as? RankingScreenState.Success)
-            ?.takeIf { it.showAddDialog }
-            ?.let { pickerState ->
-                RankingPickerDialog(
-                    state = pickerState,
-                    onAdd = rankingViewModel::add,
-                    onAddAll = { rankingViewModel.addAll(it) },
-                    onRemove = rankingViewModel::remove,
-                    onDismissRequest = rankingViewModel::dismissAddDialog,
-                )
-            }
+        if (rankingState != null) {
+            RankingDialogs(
+                state = rankingState,
+                regularTabCount = state.displayedCategories.size,
+                viewModel = rankingViewModel,
+                onAddedToRanking = { added, tabName ->
+                    scope.launch { snackbarHostState.showSnackbar(rankingAddedMessage(added, tabName)) }
+                },
+            )
+        }
 
         val onDismissRequest = viewModel::closeDialog
         when (val dialog = state.dialog) {
@@ -318,4 +332,13 @@ data object LibraryTab : Tab {
     // For opening settings sheet in LibraryController
     private val requestSettingsSheetEvent = Channel<Unit>()
     private suspend fun requestOpenSettingsSheet() = requestSettingsSheetEvent.send(Unit)
+}
+
+private fun rankingAddedMessage(added: Int, tabName: String?): String {
+    val name = tabName ?: "your ranking"
+    return when (added) {
+        0 -> "Already in $name"
+        1 -> "Added 1 to $name"
+        else -> "Added $added to $name"
+    }
 }

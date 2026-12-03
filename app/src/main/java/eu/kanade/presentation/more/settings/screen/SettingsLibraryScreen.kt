@@ -53,6 +53,7 @@ object SettingsLibraryScreen : SearchableSettings {
 
         return listOf(
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
+            getRankingTabsGroup(libraryPreferences),
             getGlobalUpdateGroup(allCategories, libraryPreferences),
             getBehaviorGroup(libraryPreferences),
         )
@@ -102,6 +103,26 @@ object SettingsLibraryScreen : SearchableSettings {
                         }
                         true
                     },
+                ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun getRankingTabsGroup(
+        libraryPreferences: LibraryPreferences,
+    ): Preference.PreferenceGroup {
+        return Preference.PreferenceGroup(
+            title = "Library tabs",
+            preferenceItems = listOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.showRankingTabs,
+                    title = "Show ranking tabs",
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.showRegularTabs,
+                    title = "Show regular library tabs",
+                    subtitle = "Regular tabs still show if there are no ranking tabs to show",
                 ),
             ),
         )
