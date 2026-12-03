@@ -35,6 +35,8 @@ fun LibraryPager(
     selection: Set<Long>,
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
+    rankingPage: Int,
+    rankingContent: @Composable (PaddingValues) -> Unit,
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
@@ -50,6 +52,10 @@ fun LibraryPager(
     ) { page ->
         if (page !in ((state.currentPage - 1)..(state.currentPage + 1))) {
             // To make sure only one offscreen page is being composed
+            return@HorizontalPager
+        }
+        if (page == rankingPage) {
+            rankingContent(contentPadding)
             return@HorizontalPager
         }
         val category = getCategoryForPage(page)

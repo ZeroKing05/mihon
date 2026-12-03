@@ -2,6 +2,7 @@ package mihon.feature.ranking
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SmallExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,13 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.zacsweers.metrox.viewmodel.metroViewModel
-import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.manga.components.MangaCover
-import eu.kanade.presentation.util.Screen
-import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Close
@@ -57,80 +52,88 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
-import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
-import tachiyomi.presentation.core.components.material.topSmallPaddingValues
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.plus
-import tachiyomi.presentation.core.util.shouldExpandFAB
 
-class RankingScreen : Screen() {
+/** The "Ranking" page shown as a tab in the library. */
+@Composable
+fun RankingLibraryPage(
+    contentPadding: PaddingValues,
+    onClickManga: (Long) -> Unit,
+) {
+    val viewModel = metroViewModel<RankingViewModel>()
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
-    @Composable
-    override fun Content() {
-        val navigator = LocalNavigator.currentOrThrow
-        val viewModel = metroViewModel<RankingViewModel>()
-        val state by viewModel.state.collectAsStateWithLifecycle()
+    val successState = state as? RankingScreenState.Success
+    if (successState == null) {
+        LoadingScreen(Modifier.padding(contentPadding))
+        return
+    }
 
-        if (state is RankingScreenState.Loading) {
-            LoadingScreen()
-            return
+    val lazyListState = rememberLazyListState()
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = MaterialTheme.padding.medium, end = MaterialTheme.padding.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (successState.ranked.isEmpty()) {
+                    "Your ranking"
+                } else {
+                    "${successState.ranked.size} ranked · tap a number to move it"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { viewModel.showDialog(RankingDialog.Add) }) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Add,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = MaterialTheme.padding.extraSmall),
+                )
+                Text(text = "Add")
+            }
         }
-        val successState = state as RankingScreenState.Success
 
-        val lazyListState = rememberLazyListState()
-        Scaffold(
-            topBar = { scrollBehavior ->
-                AppBar(
-                    title = "My ranking",
-                    subtitle = if (successState.ranked.isEmpty()) null else "${successState.ranked.size} ranked",
-                    navigateUp = navigator::pop,
-                    scrollBehavior = scrollBehavior,
-                )
-            },
-            floatingActionButton = {
-                SmallExtendedFloatingActionButton(
-                    text = { Text(text = "Add") },
-                    icon = { Icon(imageVector = MaterialSymbols.Rounded.Add, contentDescription = null) },
-                    onClick = { viewModel.showDialog(RankingDialog.Add) },
-                    expanded = lazyListState.shouldExpandFAB(),
-                )
-            },
-        ) { paddingValues ->
+        Box(modifier = Modifier.weight(1f)) {
             if (successState.ranked.isEmpty()) {
                 EmptyScreen(
-                    message = "Nothing ranked yet. Tap Add to pick manhwa from your library.",
-                    modifier = Modifier.padding(paddingValues),
+                    message = "Nothing ranked yet. Long-press manhwa in your library and tap Rank, or tap Add.",
+                    modifier = Modifier.padding(contentPadding),
                 )
             } else {
                 RankingContent(
                     ranked = successState.ranked,
                     lazyListState = lazyListState,
-                    paddingValues = paddingValues,
-                    onClickManga = { navigator.push(MangaScreen(it.id)) },
+                    paddingValues = contentPadding,
+                    onClickManga = { onClickManga(it.id) },
                     onClickRank = { manga, rank -> viewModel.showDialog(RankingDialog.Move(manga, rank)) },
                     onRemove = viewModel::remove,
                     onOrderChanged = viewModel::saveOrder,
                 )
             }
         }
+    }
 
-        when (val dialog = successState.dialog) {
-            null -> {}
-            RankingDialog.Add -> AddToRankingDialog(
-                unranked = successState.unranked,
-                onAdd = viewModel::add,
-                onDismissRequest = viewModel::dismissDialog,
-            )
-            is RankingDialog.Move -> MoveRankDialog(
-                manga = dialog.manga,
-                currentRank = dialog.currentRank,
-                maxRank = successState.ranked.size,
-                onMove = { viewModel.moveTo(dialog.manga, it) },
-                onDismissRequest = viewModel::dismissDialog,
-            )
-        }
+    when (val dialog = successState.dialog) {
+        null -> {}
+        RankingDialog.Add -> AddToRankingDialog(
+            unranked = successState.unranked,
+            onAdd = viewModel::add,
+            onDismissRequest = viewModel::dismissDialog,
+        )
+        is RankingDialog.Move -> MoveRankDialog(
+            manga = dialog.manga,
+            currentRank = dialog.currentRank,
+            maxRank = successState.ranked.size,
+            onMove = { viewModel.moveTo(dialog.manga, it) },
+            onDismissRequest = viewModel::dismissDialog,
+        )
     }
 }
 
@@ -162,7 +165,6 @@ private fun RankingContent(
         modifier = Modifier.fillMaxSize(),
         state = lazyListState,
         contentPadding = paddingValues +
-            topSmallPaddingValues +
             PaddingValues(horizontal = MaterialTheme.padding.medium),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {

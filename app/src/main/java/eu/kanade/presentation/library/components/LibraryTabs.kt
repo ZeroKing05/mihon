@@ -13,24 +13,35 @@ import tachiyomi.presentation.core.components.material.TabText
 @Composable
 internal fun LibraryTabs(
     categories: List<Category>,
+    rankingPage: Int,
     pagerState: PagerState,
     getItemCountForCategory: (Category) -> Int?,
     onTabItemClick: (Int) -> Unit,
 ) {
-    val currentPageIndex = pagerState.currentPage.coerceAtMost(categories.lastIndex)
+    val pageCount = categories.size + 1
+    val currentPageIndex = pagerState.currentPage.coerceAtMost(pageCount - 1)
     PrimaryScrollableTabRow(
         selectedTabIndex = currentPageIndex,
         edgePadding = 0.dp,
     ) {
-        categories.forEachIndexed { index, category ->
+        for (page in 0 until pageCount) {
+            val category = when {
+                page < rankingPage -> categories[page]
+                page == rankingPage -> null
+                else -> categories[page - 1]
+            }
             Tab(
-                selected = currentPageIndex == index,
-                onClick = { onTabItemClick(index) },
+                selected = currentPageIndex == page,
+                onClick = { onTabItemClick(page) },
                 text = {
-                    TabText(
-                        text = category.visualName,
-                        badgeCount = getItemCountForCategory(category),
-                    )
+                    if (category == null) {
+                        TabText(text = "Ranking", badgeCount = null)
+                    } else {
+                        TabText(
+                            text = category.visualName,
+                            badgeCount = getItemCountForCategory(category),
+                        )
+                    }
                 },
                 unselectedContentColor = MaterialTheme.colorScheme.onSurface,
             )

@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import mihon.feature.migration.config.MigrationConfigScreen
+import mihon.feature.ranking.RankingViewModel
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import tachiyomi.core.common.i18n.stringResource
@@ -89,6 +90,7 @@ data object LibraryTab : Tab {
 
         val viewModel = metroViewModel<LibraryViewModel>()
         val settingsViewModel = metroViewModel<LibrarySettingsViewModel>()
+        val rankingViewModel = metroViewModel<RankingViewModel>()
         val state by viewModel.state.collectAsStateWithLifecycle()
 
         val snackbarHostState = remember { SnackbarHostState() }
@@ -145,6 +147,19 @@ data object LibraryTab : Tab {
                 LibraryBottomActionMenu(
                     visible = state.selectionMode,
                     onChangeCategoryClicked = viewModel::openChangeCategoryDialog,
+                    onAddToRankingClicked = {
+                        val added = rankingViewModel.addAll(state.selectedManga)
+                        viewModel.clearSelection()
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                when (added) {
+                                    0 -> "Already in your ranking"
+                                    1 -> "Added 1 to your ranking"
+                                    else -> "Added $added to your ranking"
+                                },
+                            )
+                        }
+                    },
                     onMarkAsReadClicked = { viewModel.markReadSelection(true) },
                     onMarkAsUnreadClicked = { viewModel.markReadSelection(false) },
                     onDownloadClicked = viewModel::performDownloadAction

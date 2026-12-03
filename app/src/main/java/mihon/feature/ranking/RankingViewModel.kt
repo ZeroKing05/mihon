@@ -65,6 +65,15 @@ class RankingViewModel(
         save(keys + manga.rankingKey)
     }
 
+    /** Adds entries to the bottom of the ranking, skipping ones already ranked. Returns how many were added. */
+    fun addAll(mangas: List<Manga>): Int {
+        val keys = decode(libraryPreferences.rankingList.get())
+        val existing = keys.toSet()
+        val new = mangas.map { it.rankingKey }.distinct().filterNot { it in existing }
+        if (new.isNotEmpty()) save(keys + new)
+        return new.size
+    }
+
     fun remove(manga: Manga) {
         save(decode(libraryPreferences.rankingList.get()) - manga.rankingKey)
     }

@@ -19,6 +19,7 @@ import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mihon.feature.ranking.RankingLibraryPage
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
@@ -53,19 +54,32 @@ fun LibraryContent(
             end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
         ),
     ) {
-        val pagerState = rememberPagerState(currentPage) { categories.size }
+        // The ranking page sits right after the first tab (usually "Default")
+        val rankingPage = if (categories.isEmpty()) 0 else 1
+        val pageCount = categories.size + 1
+        val pageToCategoryIndex: (Int) -> Int? = { page ->
+            when {
+                page < rankingPage -> page
+                page == rankingPage -> null
+                else -> page - 1
+            }
+        }
+        val pagerState = rememberPagerState(
+            if (currentPage < rankingPage) currentPage else currentPage + 1,
+        ) { pageCount }
 
         val scope = rememberCoroutineScope()
         var isRefreshing by remember(pagerState.currentPage) { mutableStateOf(false) }
 
-        if (showPageTabs && categories.isNotEmpty() && (categories.size > 1 || !categories.first().isSystemCategory)) {
+        if (showPageTabs) {
             LaunchedEffect(categories) {
-                if (categories.size <= pagerState.currentPage) {
-                    pagerState.scrollToPage(categories.size - 1)
+                if (pageCount <= pagerState.currentPage) {
+                    pagerState.scrollToPage(pageCount - 1)
                 }
             }
             LibraryTabs(
                 categories = categories,
+                rankingPage = rankingPage,
                 pagerState = pagerState,
                 getItemCountForCategory = getItemCountForCategory,
                 onTabItemClick = {
@@ -96,7 +110,14 @@ fun LibraryContent(
                 selection = selection,
                 searchQuery = searchQuery,
                 onGlobalSearchClicked = onGlobalSearchClicked,
-                getCategoryForPage = { page -> categories[page] },
+                rankingPage = rankingPage,
+                rankingContent = { padding ->
+                    RankingLibraryPage(
+                        contentPadding = padding,
+                        onClickManga = onClickManga,
+                    )
+                },
+                getCategoryForPage = { page -> categories[pageToCategoryIndex(page) ?: 0] },
                 getDisplayMode = getDisplayMode,
                 getColumnsForOrientation = getColumnsForOrientation,
                 getItemsForCategory = getItemsForCategory,
@@ -113,7 +134,8 @@ fun LibraryContent(
         }
 
         LaunchedEffect(pagerState.currentPage) {
-            onChangeCurrentPage(pagerState.currentPage)
+            val categoryIndex = pageToCategoryIndex(pagerState.currentPage) ?: (rankingPage - 1)
+            onChangeCurrentPage(categoryIndex.coerceAtLeast(0))
         }
     }
 }
