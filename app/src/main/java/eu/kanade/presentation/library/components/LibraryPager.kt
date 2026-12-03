@@ -36,7 +36,8 @@ fun LibraryPager(
     searchQuery: String?,
     onGlobalSearchClicked: () -> Unit,
     rankingPage: Int,
-    rankingContent: @Composable (PaddingValues, Int) -> Unit,
+    rankingDragging: Boolean,
+    rankingContent: @Composable (PaddingValues, Int, LibraryDisplayMode) -> Unit,
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
@@ -49,6 +50,8 @@ fun LibraryPager(
         modifier = Modifier.fillMaxSize(),
         state = state,
         verticalAlignment = Alignment.Top,
+        // Don't swipe to another tab while dragging a ranked entry around
+        userScrollEnabled = !rankingDragging,
     ) { page ->
         if (page !in ((state.currentPage - 1)..(state.currentPage + 1))) {
             // To make sure only one offscreen page is being composed
@@ -57,7 +60,8 @@ fun LibraryPager(
         if (page == rankingPage) {
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val rankingColumns by remember(isLandscape) { getColumnsForOrientation(isLandscape) }
-            rankingContent(contentPadding, rankingColumns)
+            val rankingDisplayMode by getDisplayMode(page)
+            rankingContent(contentPadding, rankingColumns, rankingDisplayMode)
             return@HorizontalPager
         }
         val category = getCategoryForPage(page)

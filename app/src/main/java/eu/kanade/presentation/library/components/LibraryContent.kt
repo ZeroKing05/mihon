@@ -69,6 +69,7 @@ fun LibraryContent(
         ) { pageCount }
 
         val scope = rememberCoroutineScope()
+        var rankingDragging by remember { mutableStateOf(false) }
         var isRefreshing by remember(pagerState.currentPage) { mutableStateOf(false) }
 
         if (showPageTabs) {
@@ -92,7 +93,7 @@ fun LibraryContent(
 
         PullRefresh(
             refreshing = isRefreshing,
-            enabled = selection.isEmpty(),
+            enabled = selection.isEmpty() && !rankingDragging,
             onRefresh = {
                 scope.launch {
                     if (!onRefresh()) return@launch
@@ -111,11 +112,14 @@ fun LibraryContent(
                 searchQuery = searchQuery,
                 onGlobalSearchClicked = onGlobalSearchClicked,
                 rankingPage = rankingPage,
-                rankingContent = { padding, columns ->
+                rankingDragging = rankingDragging,
+                rankingContent = { padding, columns, displayMode ->
                     RankingLibraryPage(
                         contentPadding = padding,
                         columns = columns,
+                        displayMode = displayMode,
                         onClickManga = onClickManga,
+                        onDraggingChange = { rankingDragging = it },
                     )
                 },
                 getCategoryForPage = { page -> categories[pageToCategoryIndex(page) ?: 0] },

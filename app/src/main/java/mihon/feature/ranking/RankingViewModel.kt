@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import tachiyomi.domain.category.interactor.GetCategories
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -23,45 +25,54 @@ import kotlin.time.Duration.Companion.seconds
 @ContributesIntoMap(AppScope::class)
 class RankingViewModel(
     getLibraryManga: GetLibraryManga,
+    getCategories: GetCategories,
     private val libraryPreferences: LibraryPreferences,
 ) : ViewModel() {
 
-    private val dialog = MutableStateFlow<RankingDialog?>(null)
+    private val showAddDialog = MutableStateFlow(false)
 
     val state: StateFlow<RankingScreenState> = combine(
         getLibraryManga.subscribe(),
+        getCategories.subscribe(),
         libraryPreferences.rankingList.changes(),
-        dialog,
-    ) { library, raw, dialog ->
-        val byKey = library
-            .map { it.manga }
-            .distinctBy { it.id }
-            .associateBy { it.rankingKey }
-        val ranked = decode(raw).mapNotNull { byKey[it] }
-        val rankedIds = ranked.mapTo(HashSet()) { it.id }
-        val unranked = byKey.values
-            .filterNot { it.id in rankedIds }
-            .sortedBy { it.title.lowercase() }
+        showAddDialog,
+    ) { library, categories, raw, showAddDialog ->
+        val entries = library
+            .distinctBy { it.manga.id }
+            .map { libraryManga ->
+                RankingEntry(
+                    manga = libraryManga.manga,
+                    categoryIds = libraryManga.categories
+                        .ifEmpty { listOf(Category.UNCATEGORIZED_ID) }
+                        .toSet(),
+                )
+            }
+            .sortedBy { it.manga.title.lowercase() }
+        val byKey = entries.associateBy { it.manga.rankingKey }
+        val ranked = decode(raw).mapNotNull { byKey[it]?.manga }
         RankingScreenState.Success(
             ranked = ranked,
-            unranked = unranked,
-            dialog = dialog,
+            rankedIds = ranked.mapTo(HashSet()) { it.id },
+            entries = entries,
+            categories = categories.filter { category ->
+                // Only show Default if something is actually in it
+                !category.isSystemCategory || entries.any { Category.UNCATEGORIZED_ID in it.categoryIds }
+            },
+            showAddDialog = showAddDialog,
         )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), RankingScreenState.Loading)
 
-    fun showDialog(value: RankingDialog) {
-        dialog.value = value
+    fun showAddDialog() {
+        showAddDialog.value = true
     }
 
-    fun dismissDialog() {
-        dialog.value = null
+    fun dismissAddDialog() {
+        showAddDialog.value = false
     }
 
     fun add(manga: Manga) {
-        val keys = decode(libraryPreferences.rankingList.get())
-        if (manga.rankingKey in keys) return
-        save(keys + manga.rankingKey)
+        addAll(listOf(manga))
     }
 
     /** Adds entries to the bottom of the ranking, skipping ones already ranked. Returns how many were added. */
@@ -101,9 +112,11 @@ class RankingViewModel(
 private val Manga.rankingKey: String
     get() = "$source|$url"
 
-sealed interface RankingDialog {
-    data object Add : RankingDialog
-}
+@Immutable
+data class RankingEntry(
+    val manga: Manga,
+    val categoryIds: Set<Long>,
+)
 
 sealed interface RankingScreenState {
 
@@ -113,7 +126,9 @@ sealed interface RankingScreenState {
     @Immutable
     data class Success(
         val ranked: List<Manga>,
-        val unranked: List<Manga>,
-        val dialog: RankingDialog?,
+        val rankedIds: Set<Long>,
+        val entries: List<RankingEntry>,
+        val categories: List<Category>,
+        val showAddDialog: Boolean,
     ) : RankingScreenState
 }

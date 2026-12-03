@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import mihon.feature.migration.config.MigrationConfigScreen
+import mihon.feature.ranking.RankingPickerDialog
+import mihon.feature.ranking.RankingScreenState
 import mihon.feature.ranking.RankingViewModel
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
@@ -125,6 +127,7 @@ data object LibraryTab : Tab {
                     onClickFilter = viewModel::showSettingsDialog,
                     onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
                     onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
+                    onClickAddToRanking = rankingViewModel::showAddDialog,
                     onClickOpenRandomManga = {
                         scope.launch {
                             val randomItem = viewModel.getRandomLibraryItemForCurrentCategory()
@@ -233,6 +236,19 @@ data object LibraryTab : Tab {
                 }
             }
         }
+
+        val rankingState by rankingViewModel.state.collectAsStateWithLifecycle()
+        (rankingState as? RankingScreenState.Success)
+            ?.takeIf { it.showAddDialog }
+            ?.let { pickerState ->
+                RankingPickerDialog(
+                    state = pickerState,
+                    onAdd = rankingViewModel::add,
+                    onAddAll = { rankingViewModel.addAll(it) },
+                    onRemove = rankingViewModel::remove,
+                    onDismissRequest = rankingViewModel::dismissAddDialog,
+                )
+            }
 
         val onDismissRequest = viewModel::closeDialog
         when (val dialog = state.dialog) {
