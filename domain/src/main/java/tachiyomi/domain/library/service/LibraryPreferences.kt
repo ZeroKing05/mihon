@@ -33,6 +33,12 @@ class LibraryPreferences(
 
     val randomSortSeed: Preference<Int> = preferenceStore.getInt("library_random_sort_seed", 0)
 
+    /**
+     * Personal ranking of library entries, best first. One entry per line, each "sourceId|url",
+     * so the ranking survives backup and restore (database ids change on restore).
+     */
+    val rankingList: Preference<String> = preferenceStore.getString("library_ranking_list", "")
+
     val portraitColumns: Preference<Int> = preferenceStore.getInt("pref_library_columns_portrait_key", 0)
 
     val landscapeColumns: Preference<Int> = preferenceStore.getInt("pref_library_columns_landscape_key", 0)
