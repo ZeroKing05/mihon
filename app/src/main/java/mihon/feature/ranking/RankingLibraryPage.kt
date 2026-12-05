@@ -169,6 +169,13 @@ private fun RankingGrid(
     val searching = query.isNotEmpty()
     val shown = if (searching) items.filter { it.matchesRankingSearch(query) } else items
 
+    // Jump back to the top once a search is cleared
+    var wasSearching by rememberSaveable { mutableStateOf(searching) }
+    LaunchedEffect(searching) {
+        if (wasSearching && !searching) gridState.scrollToItem(0)
+        wasSearching = searching
+    }
+
     if (searching && shown.isEmpty()) {
         EmptyScreen(
             message = "No matches in this ranking",
