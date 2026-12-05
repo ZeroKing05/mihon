@@ -130,6 +130,7 @@ fun LibraryContent(
                 rankingContent = { tabId, padding, columns, displayMode ->
                     RankingLibraryPage(
                         tabId = tabId,
+                        searchQuery = searchQuery,
                         contentPadding = padding,
                         columns = columns,
                         displayMode = displayMode,

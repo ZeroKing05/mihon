@@ -82,6 +82,7 @@ import tachiyomi.presentation.core.util.plus
 @Composable
 fun RankingLibraryPage(
     tabId: Long,
+    searchQuery: String?,
     contentPadding: PaddingValues,
     columns: Int,
     displayMode: LibraryDisplayMode,
@@ -111,6 +112,7 @@ fun RankingLibraryPage(
     key(tabId) {
         RankingGrid(
             ranked = tab.ranked,
+            searchQuery = searchQuery,
             columns = columns,
             displayMode = displayMode,
             contentPadding = contentPadding,
@@ -125,6 +127,7 @@ fun RankingLibraryPage(
 @Composable
 private fun RankingGrid(
     ranked: List<Manga>,
+    searchQuery: String?,
     columns: Int,
     displayMode: LibraryDisplayMode,
     contentPadding: PaddingValues,
@@ -160,6 +163,20 @@ private fun RankingGrid(
         onDispose { currentOnDraggingChange(false) }
     }
 
+    // Searching shows only matches, each with its real place in the full ranking.
+    // Rearranging is turned off while searching.
+    val query = searchQuery?.trim().orEmpty()
+    val searching = query.isNotEmpty()
+    val shown = if (searching) items.filter { it.matchesRankingSearch(query) } else items
+
+    if (searching && shown.isEmpty()) {
+        EmptyScreen(
+            message = "No matches in this ranking",
+            modifier = Modifier.padding(contentPadding),
+        )
+        return
+    }
+
     FastScrollLazyVerticalGrid(
         columns = if (columns <= 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(columns),
         state = gridState,
@@ -170,7 +187,7 @@ private fun RankingGrid(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(
-            items = items,
+            items = shown,
             key = { "ranked-${it.id}" },
         ) { manga ->
             ReorderableItem(reorderableState, key = "ranked-${manga.id}") { isDragging ->
@@ -183,6 +200,7 @@ private fun RankingGrid(
                     isDragging = isDragging,
                     modifier = Modifier
                         .longPressDraggableHandle(
+                            enabled = !searching,
                             onDragStarted = {
                                 dragging = true
                                 currentOnDraggingChange(true)
@@ -325,3 +343,8 @@ private fun RankBadge(rank: Int, modifier: Modifier = Modifier) {
     )
 }
 
+private fun Manga.matchesRankingSearch(query: String): Boolean {
+    return title.contains(query, ignoreCase = true) ||
+        author?.contains(query, ignoreCase = true) == true ||
+        artist?.contains(query, ignoreCase = true) == true
+}
