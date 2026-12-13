@@ -24,7 +24,8 @@ they want to sync. The tablet doesn't support Wi-Fi Direct.
 - Wi-Fi Direct, Bluetooth.
 - Background or automatic sync. Sync happens when the user taps **Sync now**.
 - Syncing app settings, source settings, private settings or downloaded chapters.
-- Removing anything: an entry, extension or category deleted on one device isn't deleted on the other.
+- Removing anything: an entry, extension, category, category membership or ranking entry removed on one device
+  isn't removed on the other.
 - More than two devices in one sync (pairing with several devices one at a time is fine).
 
 ## Anti-goals
@@ -103,7 +104,8 @@ set the extension installer to Private in Settings → Advanced."
   backup today: entries added, read state kept if read on either side, history and tracking merged). Restore
   currently reads from a file URI; it gets a way to restore from the in-memory backup instead.
   Restore currently *replaces* an existing entry's categories with the backup's (`RestoreRepositoryImpl` →
-  `setMangaCategories`). For sync: **[OPEN — see user question]**. Restore also writes the
+  `setMangaCategories`). For sync *(user's decision)*: combine them — an entry ends up in every category it's in on either device. Normal
+  backup restores keep today's replace behaviour. Restore also writes the
   `categorizedDisplaySettings` preference in `CategoriesRestorer`; sync must not (no settings are synced).
 - **Ranking tabs**: add a `modifiedAt` timestamp to each stored ranking tab, set on any change to that tab.
   Tab IDs today are "largest existing + 1", so separately created tabs on two devices can share an ID. *(Agent's
@@ -111,7 +113,9 @@ set the extension installer to Private in Settings → Advanced."
   tab, ID 0, always matches). An incoming tab whose ID is taken by a differently named local tab is added under a new
   random ID. A tab only on one side is added. Deleted tabs are not propagated (see non-goals). Tabs stored without
   `modifiedAt` count as 0.
-  Matched tabs: **[OPEN — see user question]**.
+  Matched tabs *(user's decision)*: keep the order of the side with the later `modifiedAt`, then append, in the
+  other side's order, the entries only the other side had. Nothing is dropped. On a tie, keep the local order.
+  The user mostly adds entries in one tab, so conflicts should be rare.
 - **Extensions**: compare the other device's extension list with installed ones by package name; post the
   notification for the missing ones. The list also carries each extension's signing-key hash. *(Agent's call)*
   **Install all** installs a missing extension only from a repo listing on this device whose signing key matches the
