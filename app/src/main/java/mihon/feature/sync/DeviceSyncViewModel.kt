@@ -11,6 +11,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,7 +24,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 
 @Inject
 @ViewModelKey
@@ -106,7 +110,8 @@ class DeviceSyncViewModel(
     }
 
     fun showDialog(value: DeviceSyncDialog) {
-        dialog.value = value
+        // A pairing code waiting for an answer stays on top
+        dialog.update { if (it is DeviceSyncDialog.ConfirmCode) it else value }
     }
 
     fun dismissDialog() {
@@ -121,19 +126,16 @@ class DeviceSyncViewModel(
         dialog.value = null
     }
 
-    private suspend fun askToConfirmCode(code: String): Boolean {
-        val answer = CompletableDeferred<Boolean>()
-        dialog.value = DeviceSyncDialog.ConfirmCode(code, answer)
-        return answer.await()
-    }
+    private suspend fun askToConfirmCode(code: String): Boolean = dialog.askToConfirmCode(code)
 
     private fun onIncoming(result: IncomingResult) {
         val message = when (result) {
             is IncomingResult.Paired -> "Paired with ${result.device.name}"
             is IncomingResult.Synced -> "Synced with ${result.peerName}"
+            is IncomingResult.Failed if result.failure is SyncFailure.Busy ->
+                "Sync refused: a restore is in progress. Sync again once it's done."
             is IncomingResult.Failed -> failureMessage(result.failure, peerName = "The other device")
         }
-        dialog.update { if (it is DeviceSyncDialog.ConfirmCode) null else it }
         messages.trySend(message)
     }
 
@@ -145,9 +147,12 @@ class DeviceSyncViewModel(
                 block()
             } catch (e: SyncFailure) {
                 messages.send(failureMessage(e, peerName))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.ERROR, e)
+                messages.send("Something went wrong with $peerName. Try again.")
             } finally {
                 busyWith.value = null
-                dialog.update { if (it is DeviceSyncDialog.ConfirmCode) null else it }
             }
         }
     }
@@ -158,6 +163,7 @@ class DeviceSyncViewModel(
         is SyncFailure.WrongCode -> "The codes didn't match, so the devices weren't paired."
         is SyncFailure.UnknownDevice -> "Pairing no longer valid — remove it and pair again."
         is SyncFailure.Rejected -> "Connection rejected."
+        is SyncFailure.Busy -> "$peerName is restoring a backup. Sync again once it's done."
     }
 
     override fun onCleared() {
@@ -178,6 +184,18 @@ data class DeviceSyncState(
 
 /** A paired device and, when it's visible on the network now, where to reach it. */
 data class PairedRow(val device: PairedDevice, val found: FoundDevice?)
+
+/** Shows [code] until the user answers or the pairing asking ends. Declines while another code is being shown. */
+internal suspend fun MutableStateFlow<DeviceSyncDialog?>.askToConfirmCode(code: String): Boolean {
+    val prompt = DeviceSyncDialog.ConfirmCode(code, CompletableDeferred())
+    val shown = updateAndGet { if (it is DeviceSyncDialog.ConfirmCode) it else prompt }
+    if (shown !== prompt) return false
+    try {
+        return prompt.answer.await()
+    } finally {
+        update { if (it === prompt) null else it }
+    }
+}
 
 sealed interface DeviceSyncDialog {
     data class ConfirmCode(val code: String, val answer: CompletableDeferred<Boolean>) : DeviceSyncDialog

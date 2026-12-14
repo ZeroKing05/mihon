@@ -1,6 +1,8 @@
 package mihon.feature.sync
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -8,6 +10,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import kotlinx.serialization.serializer
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -28,6 +31,9 @@ sealed class SyncFailure : Exception() {
 
     /** The connection ended before both sides had everything. */
     class Interrupted : SyncFailure()
+
+    /** The other device is restoring a backup. */
+    class Busy : SyncFailure()
 
     /** The other side declined, or sent something that didn't verify. */
     class Rejected : SyncFailure()
@@ -93,6 +99,7 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
         send(output, SyncHello(ownId, ownNonce))
         val reply = receive<SyncHelloReply>(input)
         if (!reply.known) throw SyncFailure.UnknownDevice()
+        if (reply.busy) throw SyncFailure.Busy()
         requireNonce(reply.nonce)
         val peer = pairing(reply.id) ?: throw SyncFailure.UnknownDevice()
 
@@ -100,6 +107,8 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
         val cipher = SyncCrypto.FrameCipher(sessionKey, isInitiator = true)
         sendSealed(output, cipher, encode(ownBundle))
         val peerBundle = decode<SyncBundle>(receiveSealed(input, cipher))
+        // Once DONE is sent the other side applies, so this side must still be going to as well
+        currentCoroutineContext().ensureActive()
         sendSealed(output, cipher, DONE)
         requireDone(receiveSealed(input, cipher))
         peerBundle
@@ -111,13 +120,15 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
         output: OutputStream,
         pairing: (String) -> PairedDevice?,
         ownBundle: SyncBundle,
+        isBusy: Boolean = false,
     ): SyncBundle = guarded {
         val hello = receive<SyncHello>(input)
         requireNonce(hello.nonce)
         val peer = pairing(hello.id)
         val ownNonce = randomNonce()
-        send(output, SyncHelloReply(ownId, ownNonce, known = peer != null))
+        send(output, SyncHelloReply(ownId, ownNonce, known = peer != null, busy = isBusy))
         if (peer == null) throw SyncFailure.UnknownDevice()
+        if (isBusy) throw SyncFailure.Busy()
 
         val sessionKey = SyncCrypto.sessionKey(peer.secret, hello.nonce, ownNonce)
         val cipher = SyncCrypto.FrameCipher(sessionKey, isInitiator = false)
@@ -125,6 +136,7 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
         val peerBundle = decode<SyncBundle>(receiveSealed(input, cipher))
         sendSealed(output, cipher, encode(ownBundle))
         requireDone(receiveSealed(input, cipher))
+        currentCoroutineContext().ensureActive()
         sendSealed(output, cipher, DONE)
         peerBundle
     }
@@ -183,7 +195,7 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
 
     private inline fun <reified T> send(output: OutputStream, message: T) = writeFrame(output, encode(message))
 
-    private inline fun <reified T> receive(input: InputStream): T = decode(readFrame(input))
+    private inline fun <reified T> receive(input: InputStream): T = decode(readFrame(input, MAX_HANDSHAKE_FRAME_BYTES))
 
     private inline fun <reified T> encode(value: T): ByteArray = ProtoBuf.encodeToByteArray(serializer<T>(), value)
 
@@ -195,6 +207,11 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
     companion object {
         /** Well above any real library's backup, small enough to refuse a bogus length before allocating it. */
         const val MAX_FRAME_BYTES = 256 * 1024 * 1024
+
+        /** Handshake messages come before either side is authenticated, so they stay small. */
+        private const val MAX_HANDSHAKE_FRAME_BYTES = 16 * 1024
+
+        private const val READ_CHUNK_BYTES = 64 * 1024
 
         private const val NONCE_BYTES = 32
 
@@ -213,13 +230,25 @@ class SyncProtocol(private val ownId: String, private val ownName: String) {
             stream.flush()
         }
 
-        /** Reads one length-prefixed frame. */
-        fun readFrame(input: InputStream): ByteArray {
+        /**
+         * Reads one length-prefixed frame. Memory grows with the bytes that actually arrive, so a peer can't make
+         * this allocate a large frame by only announcing one.
+         */
+        fun readFrame(input: InputStream, maxBytes: Int = MAX_FRAME_BYTES): ByteArray {
             val stream = DataInputStream(input)
             try {
                 val size = stream.readInt()
-                if (size !in 0..MAX_FRAME_BYTES) throw SyncFailure.Rejected()
-                return ByteArray(size).also(stream::readFully)
+                if (size !in 0..maxBytes) throw SyncFailure.Rejected()
+                val frame = ByteArrayOutputStream(minOf(size, READ_CHUNK_BYTES))
+                val chunk = ByteArray(minOf(size, READ_CHUNK_BYTES))
+                var remaining = size
+                while (remaining > 0) {
+                    val read = stream.read(chunk, 0, minOf(remaining, chunk.size))
+                    if (read == -1) throw EOFException()
+                    frame.write(chunk, 0, read)
+                    remaining -= read
+                }
+                return frame.toByteArray()
             } catch (e: EOFException) {
                 throw SyncFailure.Interrupted().initCause(e)
             }
@@ -264,4 +293,5 @@ private class SyncHelloReply(
     @ProtoNumber(1) val id: String,
     @ProtoNumber(2) val nonce: ByteArray,
     @ProtoNumber(3) val known: Boolean,
+    @ProtoNumber(4) val busy: Boolean = false,
 )

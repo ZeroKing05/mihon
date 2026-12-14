@@ -127,6 +127,40 @@ class SyncProtocolTest {
         }
     }
 
+    @Test
+    fun `unpaired peer can't announce a large handshake frame`() = withConnection { initiator, responder ->
+        DataOutputStream(initiator.outputStream).apply {
+            writeInt(1_000_000)
+            flush()
+        }
+        initiator.shutdownOutput()
+
+        shouldThrow<SyncFailure.Rejected> {
+            tablet.syncAsResponder(responder.inputStream, responder.outputStream, { null }, bundle("Tablet", 2))
+        }
+    }
+
+    @Test
+    fun `sync is refused on both sides while the responder is restoring`() = withConnection { initiator, responder ->
+        val (phonePairing, tabletPairing) = pair(initiator, responder)
+        val tabletSide = async {
+            runCatching {
+                tablet.syncAsResponder(
+                    responder.inputStream,
+                    responder.outputStream,
+                    { phonePairing },
+                    bundle("Tablet", 2),
+                    isBusy = true,
+                )
+            }
+        }
+
+        shouldThrow<SyncFailure.Busy> {
+            phone.syncAsInitiator(initiator.inputStream, initiator.outputStream, { tabletPairing }, bundle("Phone", 1))
+        }
+        tabletSide.await().exceptionOrNull()!!::class shouldBe SyncFailure.Busy::class
+    }
+
     private suspend fun pair(initiator: Socket, responder: Socket): Pair<PairedDevice, PairedDevice> {
         return coroutineScope {
             val tabletSide = async { tablet.pairAsResponder(responder.inputStream, responder.outputStream) { true } }

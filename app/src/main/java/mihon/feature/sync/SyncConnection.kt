@@ -1,15 +1,22 @@
 package mihon.feature.sync
 
 import android.content.Context
+import androidx.work.WorkManager
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import java.io.IOException
@@ -33,7 +40,7 @@ class SyncConnection(
 ) {
 
     /**
-     * Accepts connections, one at a time, until [scope] ends. Returns the port it listens on.
+     * Accepts connections until [scope] ends. Returns the port it listens on.
      * [confirmCode] asks the user whether the pairing code shown matches the other device's.
      */
     fun startServer(
@@ -52,7 +59,11 @@ class SyncConnection(
                         // Closed when the scope ends
                         break
                     }
-                    onResult(handleIncoming(socket, confirmCode))
+                    launch {
+                        val result = handleIncoming(socket, confirmCode)
+                        ensureActive()
+                        onResult(result)
+                    }
                 }
             }
         }
@@ -60,8 +71,10 @@ class SyncConnection(
     }
 
     suspend fun pair(device: FoundDevice, confirmCode: suspend (String) -> Boolean): PairedDevice {
-        return connect(device, INTENT_PAIR, PAIRING_TIMEOUT_MS) { socket ->
-            val paired = protocol().pairAsInitiator(socket.inputStream, socket.outputStream, confirmCode)
+        return connect(device, INTENT_PAIR, PAIRING_TIMEOUT_MS, PAIRING_TIMEOUT_MS.toLong()) { socket ->
+            val paired = socket.closingOnCancel {
+                protocol().pairAsInitiator(socket.inputStream, socket.outputStream, confirmCode)
+            }
             syncPreferences.savePaired(paired)
             paired
         }
@@ -69,13 +82,10 @@ class SyncConnection(
 
     /** Syncs with [device] and returns its name. */
     suspend fun sync(device: FoundDevice): String {
-        return connect(device, INTENT_SYNC, SYNC_TIMEOUT_MS) { socket ->
-            val received = protocol().syncAsInitiator(
-                socket.inputStream,
-                socket.outputStream,
-                ::findPaired,
-                bundleBuilder.build(),
-            )
+        return connect(device, INTENT_SYNC, SYNC_TIMEOUT_MS, SYNC_DEADLINE_MS) { socket ->
+            val received = socket.closingOnCancel {
+                protocol().syncAsInitiator(socket.inputStream, socket.outputStream, ::findPaired, bundleBuilder.build())
+            }
             applyReceived(device.id, received)
             received.deviceName
         }
@@ -84,22 +94,28 @@ class SyncConnection(
     private suspend fun handleIncoming(socket: Socket, confirmCode: suspend (String) -> Boolean): IncomingResult {
         return try {
             socket.use {
-                when (it.inputStream.read()) {
-                    INTENT_PAIR -> {
+                it.soTimeout = SYNC_TIMEOUT_MS
+                when (it.closingOnCancel { it.inputStream.read() }) {
+                    INTENT_PAIR -> within(PAIRING_TIMEOUT_MS.toLong()) {
                         it.soTimeout = PAIRING_TIMEOUT_MS
-                        val paired = protocol().pairAsResponder(it.inputStream, it.outputStream, confirmCode)
+                        val paired = it.closingOnCancel {
+                            protocol().pairAsResponder(it.inputStream, it.outputStream, confirmCode)
+                        }
                         syncPreferences.savePaired(paired)
                         IncomingResult.Paired(paired)
                     }
-                    INTENT_SYNC -> {
-                        it.soTimeout = SYNC_TIMEOUT_MS
+                    INTENT_SYNC -> within(SYNC_DEADLINE_MS) {
                         var peerId: String? = null
-                        val received = protocol().syncAsResponder(
-                            it.inputStream,
-                            it.outputStream,
-                            { id -> findPaired(id).also { peerId = id } },
-                            bundleBuilder.build(),
-                        )
+                        val isBusy = BackupRestoreWorker.isRunning(WorkManager.getInstance(context))
+                        val received = it.closingOnCancel {
+                            protocol().syncAsResponder(
+                                it.inputStream,
+                                it.outputStream,
+                                { id -> findPaired(id).also { peerId = id } },
+                                bundleBuilder.build(),
+                                isBusy,
+                            )
+                        }
                         applyReceived(peerId!!, received)
                         IncomingResult.Synced(received.deviceName)
                     }
@@ -117,24 +133,34 @@ class SyncConnection(
         }
     }
 
-    private suspend fun <T> connect(
+    private suspend fun <T : Any> connect(
         device: FoundDevice,
         intent: Int,
         readTimeout: Int,
+        deadline: Long,
         block: suspend (Socket) -> T,
     ): T {
         return withContext(Dispatchers.IO) {
             try {
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress(device.host, device.port), CONNECT_TIMEOUT_MS)
-                    socket.soTimeout = readTimeout
-                    socket.outputStream.write(intent)
-                    block(socket)
+                    within(deadline) {
+                        socket.closingOnCancel {
+                            socket.connect(InetSocketAddress(device.host, device.port), CONNECT_TIMEOUT_MS)
+                            socket.soTimeout = readTimeout
+                            socket.outputStream.write(intent)
+                        }
+                        block(socket)
+                    }
                 }
             } catch (e: IOException) {
                 throw SyncFailure.Interrupted().initCause(e)
             }
         }
+    }
+
+    /** Fails as [SyncFailure.Interrupted] if [block] takes longer than [timeMillis], e.g. a write that never drains. */
+    private suspend fun <T : Any> within(timeMillis: Long, block: suspend () -> T): T {
+        return withTimeoutOrNull(timeMillis) { block() } ?: throw SyncFailure.Interrupted()
     }
 
     private fun applyReceived(peerId: String, bundle: SyncBundle) {
@@ -152,7 +178,31 @@ class SyncConnection(
         const val CONNECT_TIMEOUT_MS = 5_000
         const val SYNC_TIMEOUT_MS = 60_000
 
+        /** Covers writes too, which have no timeout of their own, with room for a large library on slow Wi-Fi. */
+        const val SYNC_DEADLINE_MS = 10 * 60_000L
+
         /** Long enough for someone to compare the codes and tap on both devices. */
         const val PAIRING_TIMEOUT_MS = 120_000
+    }
+}
+
+/** Runs blocking socket I/O that ends, by closing the socket, as soon as the calling coroutine is cancelled. */
+internal suspend fun <T> Socket.closingOnCancel(block: suspend () -> T): T = coroutineScope {
+    // Blocking socket I/O ignores cancellation; closing the socket is what makes it return
+    val closer = launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            close()
+        }
+    }
+    try {
+        withContext(Dispatchers.IO) { block() }
+    } catch (e: Exception) {
+        // Whatever the closed socket made the block throw, when cancelling is what closed it
+        ensureActive()
+        throw e
+    } finally {
+        closer.cancel()
     }
 }
