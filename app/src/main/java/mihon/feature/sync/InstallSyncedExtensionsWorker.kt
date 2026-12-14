@@ -28,8 +28,8 @@ class InstallSyncedExtensionsWorker(context: Context, workerParams: WorkerParame
 
     override suspend fun doWork(): Result {
         graph.inject(this)
-        val pkgNames = inputData.getStringArray(PKG_NAMES_KEY).orEmpty()
-        val storeUrls = inputData.getStringArray(STORE_URLS_KEY).orEmpty()
+        val pkgNames = inputData.getNullableStringArray(PKG_NAMES_KEY).orEmpty().filterNotNull()
+        val storeUrls = inputData.getNullableStringArray(STORE_URLS_KEY).orEmpty().filterNotNull()
         val listings = pkgNames.zip(storeUrls) { pkgName, url -> Listing(pkgName, url) }
 
         // The app may have restarted since the sync, which leaves the available list empty
