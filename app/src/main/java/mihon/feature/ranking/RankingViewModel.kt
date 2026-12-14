@@ -137,8 +137,8 @@ class RankingViewModel(
         val tabs = currentTabs()
         val usedIds = tabs.map { it.id }.toSet()
         // Random so two devices creating tabs offline don't hand out the same ID
-        var id = Random.nextLong(1, Long.MAX_VALUE)
-        while (id in usedIds) id = Random.nextLong(1, Long.MAX_VALUE)
+        var id = Random.nextLong(FIRST_RANDOM_ID, Long.MAX_VALUE)
+        while (id in usedIds) id = Random.nextLong(FIRST_RANDOM_ID, Long.MAX_VALUE)
         saveTabs(tabs + StoredRankingTab(id = id, name = name.trim(), position = Int.MAX_VALUE, keys = emptyList()))
         dialog.value = null
     }

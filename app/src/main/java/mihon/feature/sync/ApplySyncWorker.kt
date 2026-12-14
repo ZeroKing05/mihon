@@ -33,6 +33,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
+import mihon.feature.ranking.FIRST_RANDOM_ID
 import mihon.feature.ranking.decodeRankingTabs
 import mihon.feature.ranking.encodeRankingTabs
 import mihon.feature.ranking.mergeRankingTabs
@@ -108,7 +109,7 @@ class ApplySyncWorker(private val context: Context, workerParams: WorkerParamete
     private fun mergeRankings(bundle: SyncBundle) {
         val local = decodeRankingTabs(libraryPreferences.rankingTabs.get(), libraryPreferences.rankingList.get())
         val incoming = decodeRankingTabs(bundle.rankingTabs, "")
-        val merged = mergeRankingTabs(local, incoming) { Random.nextLong(1, Long.MAX_VALUE) }
+        val merged = mergeRankingTabs(local, incoming) { Random.nextLong(FIRST_RANDOM_ID, Long.MAX_VALUE) }
         libraryPreferences.rankingTabs.set(encodeRankingTabs(merged))
     }
 

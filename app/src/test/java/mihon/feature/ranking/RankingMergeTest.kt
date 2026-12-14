@@ -77,4 +77,31 @@ class RankingMergeTest {
 
         result shouldBe listOf(standard, local)
     }
+
+    @Test
+    fun `repeated syncs after an id clash add no more tabs`() {
+        var ids = 100L
+        var deviceA = listOf(tab(1, "Top"))
+        var deviceB = listOf(tab(1, "Isekai"))
+
+        repeat(3) {
+            val sentByA = deviceA
+            deviceA = mergeRankingTabs(deviceA, deviceB) { ids++ }
+            deviceB = mergeRankingTabs(deviceB, sentByA) { ids++ }
+        }
+
+        deviceA.map { it.name } shouldBe listOf("Top", "Isekai")
+        deviceB.map { it.name } shouldBe listOf("Isekai", "Top")
+    }
+
+    @Test
+    fun `renamed tab with a random id is merged, not duplicated`() {
+        val id = 4_611_686_018_427_387_904L
+        val local = tab(id, "Top", listOf("a"), modifiedAt = 10)
+        val incoming = tab(id, "Best", listOf("b"), modifiedAt = 20)
+
+        val result = mergeRankingTabs(listOf(local), listOf(incoming)) { error("no new id needed") }
+
+        result shouldBe listOf(tab(id, "Best", listOf("b", "a"), modifiedAt = 20))
+    }
 }
