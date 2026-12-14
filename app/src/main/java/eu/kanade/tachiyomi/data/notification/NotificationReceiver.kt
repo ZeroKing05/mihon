@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
+import mihon.feature.sync.InstallSyncedExtensionsWorker
 import tachiyomi.core.common.Constants
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -80,6 +81,15 @@ class NotificationReceiver : BroadcastReceiver() {
                     "application/x-protobuf+gzip",
                 )
             ACTION_CANCEL_RESTORE -> cancelRestore(context)
+            ACTION_INSTALL_SYNCED_EXTENSIONS -> {
+                dismissNotification(context, Notifications.ID_SYNC_EXTENSIONS)
+                val pkgNames = intent.getStringArrayExtra(EXTRA_PKG_NAMES).orEmpty()
+                val storeUrls = intent.getStringArrayExtra(EXTRA_STORE_URLS).orEmpty()
+                val listings = pkgNames.zip(storeUrls) { pkgName, url ->
+                    InstallSyncedExtensionsWorker.Listing(pkgName, url)
+                }
+                InstallSyncedExtensionsWorker.start(context, listings)
+            }
             // Cancel library update and dismiss notification
             ACTION_CANCEL_LIBRARY_UPDATE -> cancelLibraryUpdate(context)
             // Mark updated manga chapters as read
@@ -221,6 +231,10 @@ class NotificationReceiver : BroadcastReceiver() {
 
         private const val ACTION_CANCEL_RESTORE = "$ID.$NAME.CANCEL_RESTORE"
 
+        private const val ACTION_INSTALL_SYNCED_EXTENSIONS = "$ID.$NAME.INSTALL_SYNCED_EXTENSIONS"
+        private const val EXTRA_PKG_NAMES = "$ID.$NAME.EXTRA_PKG_NAMES"
+        private const val EXTRA_STORE_URLS = "$ID.$NAME.EXTRA_STORE_URLS"
+
         private const val ACTION_CANCEL_LIBRARY_UPDATE = "$ID.$NAME.CANCEL_LIBRARY_UPDATE"
 
         private const val ACTION_MARK_AS_READ = "$ID.$NAME.MARK_AS_READ"
@@ -246,6 +260,23 @@ class NotificationReceiver : BroadcastReceiver() {
          * @param context context of application
          * @return [PendingIntent]
          */
+        internal fun installSyncedExtensionsPendingBroadcast(
+            context: Context,
+            listings: List<InstallSyncedExtensionsWorker.Listing>,
+        ): PendingIntent {
+            val intent = Intent(context, NotificationReceiver::class.java).apply {
+                action = ACTION_INSTALL_SYNCED_EXTENSIONS
+                putExtra(EXTRA_PKG_NAMES, listings.map { it.pkgName }.toTypedArray())
+                putExtra(EXTRA_STORE_URLS, listings.map { it.storeIndexUrl }.toTypedArray())
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                Notifications.ID_SYNC_EXTENSIONS,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
         internal fun resumeDownloadsPendingBroadcast(context: Context): PendingIntent {
             val intent = Intent(context, NotificationReceiver::class.java).apply {
                 action = ACTION_RESUME_DOWNLOADS
