@@ -21,6 +21,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -134,7 +135,10 @@ class RankingViewModel(
     /** New tabs go to the far right. */
     fun createTab(name: String) {
         val tabs = currentTabs()
-        val id = (tabs.maxOfOrNull { it.id } ?: 0L) + 1
+        val usedIds = tabs.map { it.id }.toSet()
+        // Random so two devices creating tabs offline don't hand out the same ID
+        var id = Random.nextLong(1, Long.MAX_VALUE)
+        while (id in usedIds) id = Random.nextLong(1, Long.MAX_VALUE)
         saveTabs(tabs + StoredRankingTab(id = id, name = name.trim(), position = Int.MAX_VALUE, keys = emptyList()))
         dialog.value = null
     }
@@ -190,7 +194,13 @@ class RankingViewModel(
     }
 
     private fun saveTabs(tabs: List<StoredRankingTab>) {
-        libraryPreferences.rankingTabs.set(json.encodeToString(tabListSerializer, tabs))
+        val previousById = currentTabs().associateBy { it.id }
+        val now = System.currentTimeMillis()
+        val stamped = tabs.map { tab ->
+            val previous = previousById[tab.id]
+            if (previous?.copy(modifiedAt = tab.modifiedAt) == tab) tab else tab.copy(modifiedAt = now)
+        }
+        libraryPreferences.rankingTabs.set(encodeRankingTabs(stamped))
     }
 
     private fun decodeTabs(raw: String, legacy: String): List<StoredRankingTab> = decodeRankingTabs(raw, legacy)
@@ -219,6 +229,10 @@ internal fun decodeRankingTabs(raw: String, legacy: String): List<StoredRankingT
     return listOf(standard) + tabs.orEmpty()
 }
 
+internal fun encodeRankingTabs(tabs: List<StoredRankingTab>): String {
+    return json.encodeToString(tabListSerializer, tabs)
+}
+
 private val json = Json { ignoreUnknownKeys = true }
 private val tabListSerializer = ListSerializer(StoredRankingTab.serializer())
 
@@ -238,6 +252,8 @@ internal data class StoredRankingTab(
     val position: Int,
     /** Entries, best first, as "sourceId|url". */
     val keys: List<String>,
+    /** Epoch millis of the last change, used to pick a winner when merging with another device. */
+    val modifiedAt: Long = 0,
 )
 
 /** One page of the library pager: a regular (category) tab or a ranking tab. */
