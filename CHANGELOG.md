@@ -11,6 +11,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+### Added
+- Sync your library, reading progress, categories, repos and rankings with another device on the same Wi-Fi, and install the other device's extensions in one tap
 
 ## [v0.21.3] - 2026-10-26
 ### Added
