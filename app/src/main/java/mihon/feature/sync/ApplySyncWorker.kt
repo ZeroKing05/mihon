@@ -152,7 +152,7 @@ class ApplySyncWorker(private val context: Context, workerParams: WorkerParamete
                 addAction(
                     R.drawable.ic_mihon,
                     "Install all",
-                    NotificationReceiver.installSyncedExtensionsPendingBroadcast(context, listings),
+                    NotificationReceiver.installSyncedExtensionsPendingActivity(context, listings),
                 )
             }
         }
