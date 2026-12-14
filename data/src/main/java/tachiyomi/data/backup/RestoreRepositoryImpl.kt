@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import tachiyomi.data.Database
 import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.backup.model.RestoredManga
+import tachiyomi.domain.backup.model.restoredCategoryIds
 import tachiyomi.domain.backup.repository.RestoreRepository
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -52,14 +53,25 @@ class RestoreRepositoryImpl(
             updateManga(mergeManga(entry.manga, dbManga))
         }
 
-        if (entry.categoryIds.isNotEmpty()) {
-            mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
-        }
+        restoreCategories(manga, entry)
         restoreChapters(manga, entry.chapters)
         restoreTracking(manga, entry.tracks)
         restoreHistory(manga, entry.history)
         restoreExcludedScanlators(manga, entry.excludedScanlators)
         return manga
+    }
+
+    private suspend fun restoreCategories(manga: Manga, entry: RestoredManga) {
+        val existingIds = if (entry.mergeCategories) {
+            database.categoryQueries.getCategoriesByMangaId(manga.id) { id, _, _, _ -> id }.awaitAsList()
+        } else {
+            emptyList()
+        }
+        val categoryIds = restoredCategoryIds(existingIds, entry.categoryIds, entry.mergeCategories)
+        val changed = if (entry.mergeCategories) categoryIds != existingIds else categoryIds.isNotEmpty()
+        if (changed) {
+            mangaRepository.setMangaCategories(manga.id, categoryIds)
+        }
     }
 
     private fun mergeManga(manga: Manga, dbManga: Manga): Manga {

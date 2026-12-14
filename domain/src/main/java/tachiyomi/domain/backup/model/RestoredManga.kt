@@ -12,6 +12,8 @@ data class RestoredManga(
     val history: List<RestoredHistory>,
     val tracks: List<Track>,
     val excludedScanlators: List<String>,
+    /** Adds [categoryIds] to the entry's existing categories instead of replacing them. */
+    val mergeCategories: Boolean = false,
 )
 
 data class RestoredHistory(
@@ -19,3 +21,7 @@ data class RestoredHistory(
     val readAt: Instant?,
     val readDuration: Long,
 )
+
+fun restoredCategoryIds(existing: List<Long>, incoming: List<Long>, merge: Boolean): List<Long> {
+    return if (merge) (existing + incoming).distinct() else incoming
+}

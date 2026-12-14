@@ -14,7 +14,7 @@ class CategoriesRestorer(
     private val libraryPreferences: LibraryPreferences,
 ) {
 
-    suspend operator fun invoke(backupCategories: List<BackupCategory>) {
+    suspend operator fun invoke(backupCategories: List<BackupCategory>, updateDisplaySetting: Boolean) {
         if (backupCategories.isEmpty()) return
 
         val dbCategories = getCategories.await()
@@ -24,6 +24,8 @@ class CategoriesRestorer(
             .filter { it.name !in dbCategoryNames }
             .sortedBy { it.order }
         categoryRepository.insertAll(newCategories.map { NewCategory(name = it.name, flags = it.flags) })
+
+        if (!updateDisplaySetting) return
 
         val flags = buildSet {
             dbCategories.mapTo(this) { it.flags }
