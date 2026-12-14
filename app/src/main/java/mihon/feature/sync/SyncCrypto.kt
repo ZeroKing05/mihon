@@ -24,6 +24,8 @@ object SyncCrypto {
     private const val HMAC = "HmacSHA256"
     private const val PAIRING_INFO = "mihon-sync-pair"
     private const val SESSION_LABEL = "mihon-sync-session"
+    private const val CONFIRM_INITIATOR_LABEL = "mihon-sync-confirm-initiator"
+    private const val CONFIRM_RESPONDER_LABEL = "mihon-sync-confirm-responder"
     private const val CODE_MODULUS = 1_000_000L
 
     fun newKeyPair(): KeyPair {
@@ -63,6 +65,12 @@ object SyncCrypto {
 
     fun sessionKey(pairingSecret: ByteArray, nonceA: ByteArray, nonceB: ByteArray): ByteArray {
         return hmac(pairingSecret, SESSION_LABEL.toByteArray(), nonceA, nonceB)
+    }
+
+    /** Proves to the peer that this side derived the same pairing secret and accepted the code. */
+    fun confirmationMac(pairingSecret: ByteArray, fromInitiator: Boolean): ByteArray {
+        val label = if (fromInitiator) CONFIRM_INITIATOR_LABEL else CONFIRM_RESPONDER_LABEL
+        return hmac(pairingSecret, label.toByteArray())
     }
 
     private fun hmac(key: ByteArray, vararg parts: ByteArray): ByteArray {
