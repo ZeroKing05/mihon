@@ -41,9 +41,8 @@ class SyncBundleBuilder(
         val hasEntries = getFavorites.await().isNotEmpty() || mangaRepository.getReadMangaNotInLibrary().isNotEmpty()
         if (!hasEntries) return ByteArray(0)
 
-        val file = File(context.cacheDir, OUTGOING_BACKUP_FILE)
-        file.delete()
-        file.createNewFile()
+        // A file per build: an incoming and an outgoing sync can build at the same time
+        val file = File.createTempFile("sync_out", ".tachibk", context.cacheDir)
         try {
             backupCreatorFactory.create(isAutoBackup = false).backup(Uri.fromFile(file), SYNC_BACKUP_OPTIONS)
             return file.readBytes()
@@ -53,8 +52,6 @@ class SyncBundleBuilder(
     }
 
     private companion object {
-        const val OUTGOING_BACKUP_FILE = "sync_out.tachibk"
-
         val SYNC_BACKUP_OPTIONS = BackupOptions(appSettings = false, sourceSettings = false, privateSettings = false)
     }
 }
