@@ -190,7 +190,12 @@ class RankingViewModel(
     }
 
     private fun updateTab(tabId: Long, block: (StoredRankingTab) -> StoredRankingTab) {
-        saveTabs(currentTabs().map { if (it.id == tabId) block(it).let { t -> t.copy(keys = t.keys.distinct()) } else it })
+        val tabs = currentTabs().map { tab ->
+            if (tab.id != tabId) return@map tab
+            val updated = block(tab)
+            updated.copy(keys = updated.keys.distinct())
+        }
+        saveTabs(tabs)
     }
 
     private fun saveTabs(tabs: List<StoredRankingTab>) {
@@ -214,10 +219,10 @@ class RankingViewModel(
 /** Reads the stored ranking tabs; the standard tab falls back to the old single-list setting. */
 internal fun decodeRankingTabs(raw: String, legacy: String): List<StoredRankingTab> {
     val tabs = if (raw.isNotBlank()) {
-            runCatching { json.decodeFromString(tabListSerializer, raw) }.getOrNull()
-        } else {
-            null
-        }
+        runCatching { json.decodeFromString(tabListSerializer, raw) }.getOrNull()
+    } else {
+        null
+    }
     if (tabs != null && tabs.any { it.id == RankingViewModel.STANDARD_TAB_ID }) return tabs
     // First run (or older version): the standard tab comes from the old single-list setting
     val standard = StoredRankingTab(
